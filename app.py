@@ -6,9 +6,10 @@ from torchvision import transforms
 import torch
 import torch.nn as nn
 
-# ==========================================
+
+# =====================================================
 # 1. DEVICE CONFIGURATION
-# ==========================================
+# =====================================================
 
 device = torch.device(
     'cuda' if torch.cuda.is_available() else 'cpu'
@@ -17,9 +18,9 @@ device = torch.device(
 print("Using device:", device)
 
 
-# ==========================================
-# 2. MODEL ARCHITECTURE
-# ==========================================
+# =====================================================
+# 2. CRNN MODEL ARCHITECTURE
+# =====================================================
 
 class ResidualBlock(nn.Module):
 
@@ -121,15 +122,16 @@ class CRNN(nn.Module):
         return self.fc(x).log_softmax(2)
 
 
-# ==========================================
+# =====================================================
 # 3. LOAD TRAINED MODEL
-# ==========================================
+# =====================================================
 
 CHECKPOINT_PATH = "geez_ocr_deploy.pth"
 
 if not os.path.exists(CHECKPOINT_PATH):
+
     raise FileNotFoundError(
-        f"Model checkpoint not found: {CHECKPOINT_PATH}"
+        f"Checkpoint not found: {CHECKPOINT_PATH}"
     )
 
 checkpoint = torch.load(
@@ -156,9 +158,9 @@ model.eval()
 print("Ge'ez OCR model loaded successfully!")
 
 
-# ==========================================
-# 4. IMAGE PREPROCESSING AND OCR
-# ==========================================
+# =====================================================
+# 4. OCR AND IMAGE PREPROCESSING
+# =====================================================
 
 def extract_geez(
     input_img,
@@ -175,7 +177,7 @@ def extract_geez(
             None,
             """
             <div class="status-pill warn">
-                ⚠️ Please upload and crop a manuscript line first.
+                ⚠ Please upload and crop a manuscript line.
             </div>
             """,
             None,
@@ -187,7 +189,7 @@ def extract_geez(
 
     img = Image.fromarray(input_img).convert('L')
 
-    # Optional color inversion
+    # Invert image if selected
 
     if invert_colors:
         img = ImageOps.invert(img)
@@ -199,7 +201,7 @@ def extract_geez(
         cutoff=int(contrast_cutoff)
     )
 
-    # Resize to 64 x 512
+    # Resize image
 
     w, h = img.size
 
@@ -212,7 +214,7 @@ def extract_geez(
         Image.Resampling.LANCZOS
     )
 
-    # Add white padding
+    # White padding
 
     processed_img = ImageOps.expand(
         img,
@@ -220,7 +222,7 @@ def extract_geez(
         fill=255
     )
 
-    # Convert to tensor and normalize
+    # Tensor conversion
 
     tensor = transforms.Compose([
 
@@ -233,9 +235,9 @@ def extract_geez(
 
     ])(processed_img).unsqueeze(0).to(device)
 
-    # ======================================
+    # =================================================
     # CRNN PREDICTION
-    # ======================================
+    # =================================================
 
     with torch.no_grad():
 
@@ -252,8 +254,6 @@ def extract_geez(
         confs = []
 
         prev = -1
-
-        # CTC Greedy Decoding
 
         for c, p in zip(chars, max_probs):
 
@@ -274,9 +274,9 @@ def extract_geez(
             if confs else 0.0
         )
 
-    # ======================================
+    # =================================================
     # SAVE RECOGNIZED LINE
-    # ======================================
+    # =================================================
 
     line_file = "geez_line.txt"
 
@@ -288,9 +288,9 @@ def extract_geez(
 
         f.write(prediction)
 
-    # ======================================
-    # AUTO APPEND TO MANUSCRIPT PAGE
-    # ======================================
+    # =================================================
+    # AUTOMATIC PAGE COMPILATION
+    # =================================================
 
     updated_page = current_page
 
@@ -326,9 +326,9 @@ def extract_geez(
 
             f.write(current_page)
 
-    # ======================================
-    # STATUS DISPLAY
-    # ======================================
+    # =================================================
+    # STATUS
+    # =================================================
 
     status_html = f"""
     <div class="status-pill success">
@@ -360,15 +360,19 @@ def extract_geez(
     )
 
 
-# ==========================================
-# 5. MANUAL ADD TO PAGE
-# ==========================================
+# =====================================================
+# 5. MANUAL ADD TO MANUSCRIPT
+# =====================================================
 
 def append_manual(current_line, full_page):
 
     if not current_line or not current_line.strip():
 
-        return full_page, None
+        return full_page, None, """
+        <div class="status-pill warn">
+            ⚠ No recognized text available to add.
+        </div>
+        """
 
     updated = (
         f"{full_page}\n{current_line}".strip()
@@ -386,21 +390,29 @@ def append_manual(current_line, full_page):
 
         f.write(updated)
 
-    return updated, page_file
+    return updated, page_file, """
+    <div class="status-pill success">
+        ✓ Recognized line added to manuscript page.
+    </div>
+    """
 
 
-# ==========================================
-# 6. CLEAR COMPILED PAGE
-# ==========================================
+# =====================================================
+# 6. CLEAR MANUSCRIPT PAGE
+# =====================================================
 
 def clear_page():
 
-    return "", None
+    return "", None, """
+    <div class="status-pill warn">
+        Manuscript page cleared.
+    </div>
+    """
 
 
-# ==========================================
+# =====================================================
 # 7. PROFESSIONAL RESPONSIVE CSS
-# ==========================================
+# =====================================================
 
 custom_css = """
 
@@ -413,7 +425,6 @@ custom_css = """
     --bg: #f7f4ed;
     --surface: #fffefa;
     --surface-soft: #f5f0e7;
-
     --border: #e4dccb;
 
     --wine: #792d32;
@@ -429,7 +440,7 @@ custom_css = """
 }
 
 
-/* GENERAL PAGE */
+/* PAGE */
 
 body,
 .gradio-container {
@@ -443,11 +454,11 @@ body,
 
 .gradio-container {
 
-    max-width: 1450px !important;
+    max-width: 1380px !important;
 
     margin: auto !important;
 
-    padding: 18px 24px 35px !important;
+    padding: 15px 22px 28px !important;
 }
 
 
@@ -461,30 +472,30 @@ body,
 
     border-top: 4px solid var(--wine);
 
-    border-radius: 14px;
+    border-radius: 12px;
 
-    padding: 22px 27px;
+    padding: 17px 23px;
 
-    margin-bottom: 22px;
+    margin-bottom: 17px;
 
     display: flex;
 
     align-items: center;
 
-    gap: 18px;
+    gap: 15px;
 
-    box-shadow: 0 4px 15px rgba(50,35,20,.04);
+    box-shadow: 0 3px 12px rgba(50,35,20,.04);
 }
 
 .cross-icon {
 
-    width: 58px;
+    width: 48px;
 
-    height: 58px;
+    height: 48px;
 
     background: var(--wine-light);
 
-    border-radius: 12px;
+    border-radius: 10px;
 
     display: flex;
 
@@ -495,11 +506,18 @@ body,
     flex-shrink: 0;
 }
 
+.cross-icon svg {
+
+    width: 34px;
+
+    height: 34px;
+}
+
 .header-text h1 {
 
     font-family: 'Noto Serif Ethiopic', Georgia, serif;
 
-    font-size: clamp(1.3rem, 3vw, 2rem);
+    font-size: clamp(1.2rem, 3vw, 1.8rem);
 
     font-weight: 700;
 
@@ -512,36 +530,34 @@ body,
 
     color: var(--muted);
 
-    font-size: .88rem;
+    font-size: .8rem;
 
-    margin: 6px 0 0;
+    margin: 5px 0 0;
 }
 
 .header-tag {
 
     margin-left: auto;
 
-    padding: 8px 13px;
-
     background: var(--wine-light);
 
     color: var(--wine);
 
-    border-radius: 30px;
+    border-radius: 20px;
 
-    font-size: .75rem;
+    padding: 7px 12px;
+
+    font-size: .7rem;
 
     font-weight: 700;
-
-    white-space: nowrap;
 }
 
 
-/* MAIN LAYOUT */
+/* MAIN COLUMNS */
 
 .main-layout {
 
-    gap: 20px !important;
+    gap: 15px !important;
 
     align-items: flex-start !important;
 }
@@ -552,7 +568,7 @@ body,
 }
 
 
-/* CARDS */
+/* CARD DESIGN */
 
 .ui-card {
 
@@ -560,18 +576,27 @@ body,
 
     border: 1px solid var(--border) !important;
 
-    border-radius: 13px !important;
+    border-radius: 11px !important;
 
     overflow: hidden !important;
 
-    box-shadow: 0 3px 12px rgba(50,35,20,.045) !important;
+    box-shadow: 0 2px 9px rgba(50,35,20,.045) !important;
 
-    margin-bottom: 17px !important;
+    margin-bottom: 14px !important;
+
+    transition: box-shadow .2s ease, transform .2s ease !important;
+}
+
+.ui-card:hover {
+
+    box-shadow: 0 5px 17px rgba(50,35,20,.09) !important;
+
+    transform: translateY(-1px);
 }
 
 .card-header {
 
-    padding: 15px 18px;
+    padding: 12px 15px;
 
     background: #fbf8f1;
 
@@ -581,20 +606,20 @@ body,
 
     align-items: center;
 
-    gap: 11px;
+    gap: 9px;
 
     color: var(--wine-dark);
 
-    font-size: .96rem;
+    font-size: .91rem;
 
     font-weight: 700;
 }
 
 .step-number {
 
-    width: 27px;
+    width: 24px;
 
-    height: 27px;
+    height: 24px;
 
     border-radius: 50%;
 
@@ -608,25 +633,25 @@ body,
 
     align-items: center;
 
-    font-size: .78rem;
+    font-size: .73rem;
 }
 
 .card-body {
 
-    padding: 19px !important;
+    padding: 14px !important;
 
-    gap: 13px !important;
+    gap: 10px !important;
 }
 
 .section-description {
 
     color: var(--muted);
 
-    font-size: .82rem;
+    font-size: .77rem;
 
-    line-height: 1.7;
+    line-height: 1.6;
 
-    margin: 0 0 10px;
+    margin: 0 0 5px;
 }
 
 
@@ -635,32 +660,21 @@ body,
 .ui-card .image-container,
 .ui-card .image-frame {
 
-    border-radius: 9px !important;
+    border-radius: 8px !important;
 
     overflow: hidden !important;
 }
 
-.ui-card img {
 
-    border-radius: 8px;
-}
-
-
-/* INPUTS */
-
-input,
-textarea {
-
-    border-radius: 8px !important;
-}
+/* GE'EZ TEXT */
 
 .geez-textbox textarea {
 
     font-family: 'Noto Serif Ethiopic', serif !important;
 
-    font-size: 1.35rem !important;
+    font-size: 1.2rem !important;
 
-    line-height: 1.9 !important;
+    line-height: 1.7 !important;
 
     color: #28231e !important;
 
@@ -668,11 +682,9 @@ textarea {
 
     border: 1px solid var(--border) !important;
 
-    border-radius: 9px !important;
+    border-radius: 8px !important;
 
-    padding: 13px !important;
-
-    min-height: 110px !important;
+    padding: 11px !important;
 }
 
 .geez-textbox textarea:focus {
@@ -680,6 +692,32 @@ textarea {
     border-color: var(--wine) !important;
 
     box-shadow: 0 0 0 2px rgba(121,45,50,.08) !important;
+}
+
+
+/* COMPACT MANUSCRIPT EDITOR */
+
+.manuscript-box textarea {
+
+    font-family: 'Noto Serif Ethiopic', serif !important;
+
+    font-size: 1.1rem !important;
+
+    line-height: 1.7 !important;
+
+    min-height: 105px !important;
+
+    max-height: 150px !important;
+
+    overflow-y: auto !important;
+
+    background: #fffefa !important;
+
+    border: 1px solid var(--border) !important;
+
+    border-radius: 8px !important;
+
+    padding: 11px !important;
 }
 
 
@@ -694,21 +732,18 @@ textarea {
 
     border: 1px solid var(--wine) !important;
 
-    border-radius: 8px !important;
+    border-radius: 7px !important;
 
     font-weight: 700 !important;
 
     transition: all .2s ease !important;
 }
 
-.primary-wine-btn button:hover,
-.primary-wine-btn:hover {
+.primary-wine-btn button:hover {
 
     background: var(--wine-dark) !important;
 
     transform: translateY(-1px);
-
-    box-shadow: 0 5px 12px rgba(121,45,50,.16);
 }
 
 .secondary-btn button,
@@ -720,7 +755,7 @@ textarea {
 
     color: var(--wine) !important;
 
-    border-radius: 8px !important;
+    border-radius: 7px !important;
 
     font-weight: 600 !important;
 }
@@ -741,15 +776,15 @@ textarea {
 
     flex-wrap: wrap;
 
-    gap: 10px;
+    gap: 8px;
 
-    padding: 12px 14px;
+    padding: 9px 11px;
 
-    border-radius: 9px;
+    border-radius: 8px;
 
-    font-size: .85rem;
+    font-size: .8rem;
 
-    margin-bottom: 9px;
+    margin-bottom: 7px;
 }
 
 .status-pill.success {
@@ -782,9 +817,9 @@ textarea {
 
     color: white;
 
-    width: 23px;
+    width: 21px;
 
-    height: 23px;
+    height: 21px;
 
     border-radius: 50%;
 
@@ -792,7 +827,7 @@ textarea {
 }
 
 
-/* SETTINGS - ALWAYS VISIBLE */
+/* SETTINGS */
 
 .settings-panel {
 
@@ -800,11 +835,11 @@ textarea {
 
     border: 1px solid var(--border);
 
-    border-radius: 10px;
+    border-radius: 8px;
 
-    padding: 15px;
+    padding: 11px 12px;
 
-    margin-top: 8px;
+    margin-top: 5px;
 }
 
 .settings-title {
@@ -813,9 +848,9 @@ textarea {
 
     color: var(--wine-dark);
 
-    font-size: .9rem;
+    font-size: .85rem;
 
-    margin-bottom: 12px;
+    margin-bottom: 5px;
 }
 
 .dim-badge {
@@ -826,17 +861,17 @@ textarea {
 
     color: var(--wine);
 
-    border-radius: 8px;
+    border-radius: 7px;
 
-    padding: 10px 5px;
+    padding: 8px 4px;
 
     text-align: center;
 
-    font-size: .78rem;
+    font-size: .75rem;
 
     font-weight: 700;
 
-    margin-top: 22px;
+    margin-top: 20px;
 }
 
 
@@ -846,34 +881,34 @@ textarea {
 
     text-align: center;
 
-    padding: 22px 10px;
+    padding: 15px 8px;
 
     color: var(--muted);
 
-    font-size: .78rem;
+    font-size: .74rem;
 
     border-top: 1px solid var(--border);
 
-    margin-top: 12px;
+    margin-top: 8px;
 
-    line-height: 1.9;
+    line-height: 1.8;
 }
 
 
-/* RESPONSIVE DESIGN */
+/* MOBILE */
 
 @media screen and (max-width: 760px) {
 
     .gradio-container {
 
-        padding: 10px !important;
+        padding: 9px !important;
     }
 
     .main-layout {
 
         flex-direction: column !important;
 
-        gap: 12px !important;
+        gap: 10px !important;
     }
 
     .main-layout > .column {
@@ -885,23 +920,16 @@ textarea {
 
     .top-header {
 
-        padding: 14px;
+        padding: 13px;
 
-        gap: 11px;
+        gap: 10px;
     }
 
     .cross-icon {
 
-        width: 43px;
+        width: 40px;
 
-        height: 43px;
-    }
-
-    .cross-icon svg {
-
-        width: 32px;
-
-        height: 32px;
+        height: 40px;
     }
 
     .header-tag {
@@ -911,25 +939,26 @@ textarea {
 
     .card-body {
 
-        padding: 13px !important;
+        padding: 11px !important;
     }
 
     .geez-textbox textarea {
 
-        font-size: 1.15rem !important;
+        font-size: 1.05rem !important;
     }
+
 }
 
 @media screen and (max-width: 420px) {
 
     .header-text h1 {
 
-        font-size: 1.15rem;
+        font-size: 1.05rem;
     }
 
     .header-text p {
 
-        font-size: .72rem;
+        font-size: .7rem;
     }
 
 }
@@ -937,9 +966,9 @@ textarea {
 """
 
 
-# ==========================================
-# 8. PROFESSIONAL GRADIO INTERFACE
-# ==========================================
+# =====================================================
+# 8. GRADIO INTERFACE
+# =====================================================
 
 with gr.Blocks(
     title="Ge'ez Manuscript OCR",
@@ -955,9 +984,9 @@ with gr.Blocks(
 ) as demo:
 
 
-    # ======================================
+    # ================================================
     # HEADER
-    # ======================================
+    # ================================================
 
     gr.HTML("""
     <div class="top-header">
@@ -982,36 +1011,32 @@ with gr.Blocks(
 
             <h1>Ge'ez Manuscript OCR</h1>
 
-            <p>
-                Upload • Crop • Recognize • Compile
-            </p>
+            <p>Upload • Crop • Recognize • Compile</p>
 
         </div>
 
         <div class="header-tag">
-
             ETHIOPIAN MANUSCRIPT DIGITIZATION
-
         </div>
 
     </div>
     """)
 
 
-    # ======================================
-    # MAIN TWO-COLUMN LAYOUT
-    # ======================================
+    # ================================================
+    # MAIN DASHBOARD
+    # ================================================
 
     with gr.Row(elem_classes=["main-layout"]):
 
 
-        # ==================================
-        # LEFT COLUMN: IMAGE AND SETTINGS
-        # ==================================
+        # ============================================
+        # CONTAINER 1: IMAGE INPUT
+        # ============================================
 
         with gr.Column(
             scale=5,
-            min_width=280,
+            min_width=270,
             elem_classes=["ui-card"]
         ):
 
@@ -1031,42 +1056,33 @@ with gr.Blocks(
                 <p class="section-description">
 
                     Upload a manuscript image and crop
-                    a single horizontal text line.
+                    a single horizontal line.
 
                 </p>
                 """)
 
-                # IMAGE UPLOAD AND CROP
-
                 image_input = gr.Image(
-                    label="Upload or Crop Manuscript",
+                    label="Upload / Crop Manuscript",
                     type="numpy",
-                    height=300
+                    height=245
                 )
 
-                # EXTRACTION BUTTON
-
                 extract_btn = gr.Button(
-                    "✦  Extract Ge'ez Text",
+                    "✦ Extract Ge'ez Text",
                     variant="primary",
                     size="lg",
                     elem_classes=["primary-wine-btn"]
                 )
 
-
-                # ==================================
-                # ALWAYS VISIBLE SETTINGS
-                # ==================================
-
                 gr.HTML("""
                 <div class="settings-panel">
 
                     <div class="settings-title">
-                        ⚙ Preprocessing & Model Settings
+                        ⚙ Preprocessing Settings
                     </div>
 
                     <p class="section-description">
-                        Configure the image before recognition.
+                        Configure image processing before recognition.
                     </p>
 
                 </div>
@@ -1078,7 +1094,7 @@ with gr.Blocks(
                 )
 
                 auto_append_chk = gr.Checkbox(
-                    label="Automatically add recognized line to page",
+                    label="Automatically add to manuscript",
                     value=True
                 )
 
@@ -1090,13 +1106,8 @@ with gr.Blocks(
                     label="Contrast Cutoff"
                 )
 
-
-                # ==================================
-                # PROCESSED IMAGE PREVIEW
-                # ==================================
-
                 gr.Markdown(
-                    "**Processed image preview**"
+                    "**Normalized CRNN image preview**"
                 )
 
                 with gr.Row(equal_height=True):
@@ -1104,10 +1115,10 @@ with gr.Blocks(
                     with gr.Column(scale=4):
 
                         model_view = gr.Image(
-                            label="Normalized CRNN Input",
-                            show_label=True,
+                            label="Processed image",
+                            show_label=False,
                             interactive=False,
-                            height=85
+                            height=70
                         )
 
                     with gr.Column(scale=1):
@@ -1119,19 +1130,19 @@ with gr.Blocks(
                         """)
 
 
-        # ==================================
+        # ============================================
         # RIGHT COLUMN
-        # ==================================
+        # ============================================
 
         with gr.Column(
             scale=7,
-            min_width=300
+            min_width=290
         ):
 
 
-            # ==================================
-            # CARD 2: RECOGNIZED LINE
-            # ==================================
+            # ========================================
+            # CONTAINER 2: RECOGNIZED LINE
+            # ========================================
 
             with gr.Column(elem_classes=["ui-card"]):
 
@@ -1147,60 +1158,38 @@ with gr.Blocks(
 
                 with gr.Column(elem_classes=["card-body"]):
 
-                    gr.HTML("""
-                    <p class="section-description">
-
-                        The model's recognized transcription
-                        appears here. You can review and edit it.
-
-                    </p>
-                    """)
-
-
-                    # RECOGNITION STATUS
-
                     status_display = gr.HTML("""
                     <div class="status-pill warn">
-
-                        <span>●</span>
-
-                        Ready — Upload and crop a manuscript line.
-
+                        ● Ready — Upload a manuscript image.
                     </div>
                     """)
 
-
-                    # RECOGNIZED TEXT
-
                     text_output = gr.Textbox(
-                        label="Recognized Transcription",
-                        lines=4,
-                        max_lines=8,
+                        label="Recognized Text",
+                        lines=3,
+                        max_lines=5,
                         placeholder="የግዕዝ ጽሑፍ እዚህ ይታያል...",
                         elem_classes=["geez-textbox"],
                         buttons=["copy"]
                     )
 
-
-                    # ACTION BUTTONS
-
                     with gr.Row(equal_height=True):
 
                         append_btn = gr.Button(
-                            "＋ Add to Manuscript Page",
+                            "＋ Add to Manuscript",
                             variant="primary",
                             elem_classes=["primary-wine-btn"]
                         )
 
                         line_download = gr.File(
                             label="Line TXT",
-                            height=65
+                            height=60
                         )
 
 
-            # ==================================
-            # CARD 3: COMPILED MANUSCRIPT PAGE
-            # ==================================
+            # ========================================
+            # CONTAINER 3: COMBINED MANUSCRIPT WORKSPACE
+            # ========================================
 
             with gr.Column(
                 elem_classes=["ui-card"],
@@ -1212,7 +1201,7 @@ with gr.Blocks(
 
                     <span class="step-number">3</span>
 
-                    Compiled Manuscript Page
+                    ሙሉ ገጽ — Compiled Manuscript Page
 
                 </div>
                 """)
@@ -1222,44 +1211,55 @@ with gr.Blocks(
                     gr.HTML("""
                     <p class="section-description">
 
-                        Combine recognized lines into a complete
-                        digital manuscript transcription.
+                        Manage all recognized manuscript lines
+                        in one workspace.
 
                     </p>
                     """)
 
-
-                    # COMPILED PAGE TEXT
+                    # Compact manuscript editor
 
                     page_output = gr.Textbox(
-                        label="Complete Manuscript Transcription",
-                        lines=8,
-                        max_lines=18,
-                        placeholder="Your compiled Ge'ez manuscript text will appear here...",
-                        elem_classes=["geez-textbox"],
+                        label="Manuscript Transcription",
+                        lines=4,
+                        max_lines=4,
+                        placeholder="Your compiled Ge'ez manuscript appears here...",
+                        elem_classes=[
+                            "geez-textbox",
+                            "manuscript-box"
+                        ],
                         buttons=["copy"]
                     )
 
+                    # Page status
 
-                    # PAGE ACTIONS
+                    page_status = gr.HTML("""
+                    <div class="status-pill warn">
+                        Manuscript workspace ready.
+                    </div>
+                    """)
+
+                    # All manuscript controls together
 
                     with gr.Row(equal_height=True):
 
+                        append_btn
+
                         clear_btn = gr.Button(
-                            "Clear Page",
+                            "Clear",
                             variant="secondary",
                             elem_classes=["secondary-btn"]
                         )
 
                         page_download = gr.File(
-                            label="Full Page TXT",
-                            height=65
+                            label="Download TXT",
+                            height=60
                         )
 
 
-    # ======================================
+    # ================================================
     # FOOTER
-    # ======================================
+    # ================================================
 
     gr.HTML("""
     <div class="footer-note">
@@ -1281,13 +1281,14 @@ with gr.Blocks(
     """)
 
 
-    # ======================================
+    # ================================================
     # 9. EVENT CONNECTIONS
-    # ======================================
+    # ================================================
 
-    # EXTRACT GE'EZ TEXT
+    # OCR EXTRACTION
 
     extract_btn.click(
+
         fn=extract_geez,
 
         inputs=[
@@ -1306,12 +1307,26 @@ with gr.Blocks(
             page_output,
             page_download
         ]
+
+    ).then(
+
+        fn=lambda: """
+        <div class="status-pill success">
+            ✓ Manuscript updated successfully.
+        </div>
+        """,
+
+        inputs=[],
+
+        outputs=[page_status]
+
     )
 
 
-    # MANUALLY ADD LINE TO PAGE
+    # MANUAL ADD TO MANUSCRIPT
 
     append_btn.click(
+
         fn=append_manual,
 
         inputs=[
@@ -1321,28 +1336,33 @@ with gr.Blocks(
 
         outputs=[
             page_output,
-            page_download
+            page_download,
+            page_status
         ]
+
     )
 
 
-    # CLEAR MANUSCRIPT PAGE
+    # CLEAR MANUSCRIPT
 
     clear_btn.click(
+
         fn=clear_page,
 
         inputs=[],
 
         outputs=[
             page_output,
-            page_download
+            page_download,
+            page_status
         ]
+
     )
 
 
-# ==========================================
-# 10. LAUNCH APPLICATION
-# ==========================================
+# =====================================================
+# 10. LAUNCH
+# =====================================================
 
 is_render = "PORT" in os.environ
 
