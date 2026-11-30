@@ -52,7 +52,7 @@ class CRNN(nn.Module):
         x, _ = self.rnn(x)
         return self.fc(x).log_softmax(2)
 
-# 2. Load Weights & Vocabulary (supports standalone deploy or in-memory notebook)
+# 2. Load Weights & Vocabulary
 if 'model' not in globals() or 'num_to_char' not in globals():
     checkpoint = torch.load('geez_ocr_deploy.pth', map_location=device, weights_only=False)
     num_to_char = checkpoint['num_to_char']
@@ -62,10 +62,17 @@ if 'model' not in globals() or 'num_to_char' not in globals():
 
 model.eval()
 
-# 3. Inference & Preprocessing Pipeline
-def extract_geez(input_img, invert_colors, contrast_cutoff):
+# 3. Inference & Page Management
+def extract_geez(input_img, invert_colors, contrast_cutoff, auto_append, current_page):
     if input_img is None:
-        return "⚠️ እባክዎ መጀመሪያ ምስል ያስገቡ (Please upload and crop a line of text).", None, "—", None
+        return (
+            "",
+            None,
+            "<div class='status-pill'>እባክዎ መጀመሪያ ምስል ያስገቡ • Upload and crop a single line</div>",
+            None,
+            current_page,
+            None
+        )
 
     img = Image.fromarray(input_img).convert('L')
     if invert_colors:
@@ -76,8 +83,6 @@ def extract_geez(input_img, invert_colors, contrast_cutoff):
     ratio = w / h
     new_w = int(64 * ratio)
     img = img.resize((min(new_w, 512), 64), Image.Resampling.LANCZOS)
-
-    # Pad right side with parchment white to 512px
     processed_img = ImageOps.expand(img, (0, 0, max(0, 512 - img.size[0]), 0), fill=255)
 
     tensor = transforms.Compose([
@@ -101,177 +106,274 @@ def extract_geez(input_img, invert_colors, contrast_cutoff):
         prediction = "".join(res)
         avg_conf = (sum(confs) / len(confs) * 100) if confs else 0.0
 
-    file_path = "geez_prediction.txt"
-    with open(file_path, "w", encoding="utf-8") as f:
+    line_file = "geez_line.txt"
+    with open(line_file, "w", encoding="utf-8") as f:
         f.write(prediction)
 
-    status_badge = f"Confidence: {avg_conf:.1f}%  |  Characters: {len(prediction)}"
-    return prediction, processed_img, status_badge, file_path
+    # Update accumulated manuscript page if auto-append is enabled
+    updated_page = current_page
+    page_file = None
+    if auto_append and prediction.strip():
+        updated_page = f"{current_page}\n{prediction}".strip() if current_page else prediction
+        page_file = "geez_manuscript_page.txt"
+        with open(page_file, "w", encoding="utf-8") as f:
+            f.write(updated_page)
+    elif current_page.strip():
+        page_file = "geez_manuscript_page.txt"
+        with open(page_file, "w", encoding="utf-8") as f:
+            f.write(current_page)
 
-def append_to_page(current_line, full_page):
-    if not current_line or current_line.startswith("⚠️"):
+    status_html = (
+        f"<div class='status-pill success'>"
+        f"<span>የንባብ ትክክለኛነት (Confidence): <b>{avg_conf:.1f}%</b></span>"
+        f"<span>•</span>"
+        f"<span>ፊደላት (Characters): <b>{len(prediction)}</b></span>"
+        f"</div>"
+    )
+    return prediction, processed_img, status_html, line_file, updated_page, page_file
+
+def append_manual(current_line, full_page):
+    if not current_line or not current_line.strip():
         return full_page, None
-    updated = f"{full_page}\n{current_line}".strip() if full_page else current_line
-    page_path = "geez_manuscript_page.txt"
-    with open(page_path, "w", encoding="utf-8") as f:
+    updated = f"{full_page}\n{current_line}".strip() if full_page else current_line.strip()
+    page_file = "geez_manuscript_page.txt"
+    with open(page_file, "w", encoding="utf-8") as f:
         f.write(updated)
-    return updated, page_path
+    return updated, page_file
 
 def clear_page():
     return "", None
 
-# 4. Custom Ethiopic Manuscript Theme & CSS
+# 4. Refined Brana (ብራና) Parchment Styling
 custom_css = """
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Ethiopic:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+Ethiopic:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap');
+
+:root {
+    --parchment-bg: #f8f4ec;
+    --vellum-card: #fffdf9;
+    --ink-primary: #1f1712;
+    --ink-muted: #6b5b4d;
+    --rubric-red: #8b1e1e;
+    --rubric-hover: #701616;
+    --gold-border: #d8c8ae;
+}
 
 .gradio-container {
-    background-color: #f6efe2 !important;
-    background-image: radial-gradient(#e6dac3 1px, transparent 1px);
-    background-size: 20px 20px;
-    font-family: 'Noto Serif Ethiopic', Georgia, serif !important;
+    max-width: 1120px !important;
+    margin: 0 auto !important;
+    background-color: var(--parchment-bg) !important;
+    font-family: 'Inter', 'Noto Serif Ethiopic', sans-serif !important;
+    color: var(--ink-primary) !important;
+    padding-top: 18px !important;
 }
 
-.geez-header {
-    background: linear-gradient(135deg, #2c1e16 0%, #4a2c1d 100%);
-    border-top: 5px solid #8b1e1e;
-    border-bottom: 5px solid #b8860b;
-    border-radius: 12px;
-    padding: 22px 20px;
+/* Elegant Manuscript Banner */
+.brana-banner {
+    background: var(--vellum-card);
+    border: 1px solid var(--gold-border);
+    border-top: 4px solid var(--rubric-red);
+    border-radius: 14px;
+    padding: 24px 28px;
     text-align: center;
-    color: #fbf7ee;
-    box-shadow: 0 6px 18px rgba(44, 30, 22, 0.18);
-    margin-bottom: 14px;
+    box-shadow: 0 4px 20px rgba(31, 23, 18, 0.05);
+    margin-bottom: 18px;
 }
 
-.geez-header h1 {
-    font-family: 'Noto Serif Ethiopic', serif;
-    font-size: 2.1rem;
+.brana-kicker {
+    color: var(--rubric-red);
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+
+.brana-title {
+    font-family: 'Noto Serif Ethiopic', Georgia, serif;
+    font-size: 1.95rem;
+    font-weight: 700;
+    color: var(--ink-primary);
     margin: 0;
-    letter-spacing: 0.5px;
-    color: #f8e7c1;
 }
 
-.geez-header p {
+.brana-subtitle {
+    font-family: 'Noto Serif Ethiopic', 'Inter', sans-serif;
+    color: var(--ink-muted);
+    font-size: 0.96rem;
     margin: 6px 0 0 0;
-    color: #e5d3b3;
-    font-size: 1.02rem;
 }
 
-.hareg-divider {
-    text-align: center;
-    color: #8b1e1e;
-    font-size: 1.2rem;
-    letter-spacing: 6px;
-    margin: 6px 0;
-    user-select: none;
+/* Cards */
+.manuscript-card {
+    background: var(--vellum-card) !important;
+    border: 1px solid var(--gold-border) !important;
+    border-radius: 14px !important;
+    padding: 18px !important;
+    box-shadow: 0 2px 12px rgba(31, 23, 18, 0.04) !important;
 }
 
-.geez-textbox textarea {
+.section-label {
+    font-family: 'Noto Serif Ethiopic', 'Inter', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.step-badge {
+    background: var(--rubric-red);
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+/* Ethiopic Output Typography */
+.ethiopic-output textarea {
     font-family: 'Noto Serif Ethiopic', serif !important;
     font-size: 1.45rem !important;
-    line-height: 1.9 !important;
-    background-color: #fffdf8 !important;
-    color: #1f140e !important;
-    border: 1.5px solid #c9b48c !important;
+    line-height: 1.85 !important;
+    background-color: #fcfaf5 !important;
+    color: var(--ink-primary) !important;
+    border: 1px solid var(--gold-border) !important;
+    border-radius: 10px !important;
 }
 
-.primary-btn {
-    background: linear-gradient(135deg, #8b1e1e 0%, #6b1414 100%) !important;
-    border: 1px solid #b8860b !important;
-    color: #fffaf0 !important;
+/* Status Pill */
+.status-pill {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: #f3ece0;
+    color: var(--ink-muted);
+    font-size: 0.88rem;
+    margin-bottom: 8px;
+}
+
+.status-pill.success {
+    background: #f7efe2;
+    border: 1px solid #e2d1b5;
+    color: var(--ink-primary);
+}
+
+/* Rubrication Primary Button */
+.rubric-btn {
+    background: var(--rubric-red) !important;
+    border: none !important;
+    color: #ffffff !important;
+    font-family: 'Noto Serif Ethiopic', 'Inter', sans-serif !important;
+    font-size: 1rem !important;
     font-weight: 600 !important;
+    padding: 12px 18px !important;
+    border-radius: 10px !important;
+    box-shadow: 0 3px 10px rgba(139, 30, 30, 0.22) !important;
+}
+
+.rubric-btn:hover {
+    background: var(--rubric-hover) !important;
+}
+
+.footer-note {
+    text-align: center;
+    color: var(--ink-muted);
+    font-size: 0.88rem;
+    margin-top: 14px;
+    padding: 10px;
 }
 """
 
-# 5. Interactive UI Layout
+# 5. Clean Two-Column Manuscript Layout
 with gr.Blocks() as demo:
     gr.HTML("""
-        <div class="geez-header">
-            <h1>📜 ሥርዓተ ንባብ ግእዝ — Ge'ez Manuscript OCR</h1>
-            <p>Ethiopic Script Recognition Engine (ResNet-BiLSTM-CTC) • ጥንታዊ የብራና ጽሑፍ ማንበቢያ</p>
+        <div class="brana-banner">
+            <div class="brana-kicker">❖ ETHIOPIC MANUSCRIPT DIGITIZATION ❖</div>
+            <h1 class="brana-title">ሥርዓተ ንባብ ግእዝ • Ge'ez Manuscript OCR</h1>
+            <p class="brana-subtitle">ጥንታዊ የብራና ጽሑፍ ማንበቢያ — Upload a manuscript image, crop a single line, and extract Unicode Ge'ez text</p>
         </div>
-        <div class="hareg-divider">❖ ═══ ✥ ═══ ❖ ═══ ✥ ═══ ❖</div>
     """)
 
-    with gr.Row():
-        # Left Column: Manuscript Image Input & Preprocessing Controls
-        with gr.Column(scale=5):
-            gr.Markdown("### 1. የብራና ምስል ያስገቡ (Upload & Crop Single Line)")
+    with gr.Row(equal_height=False):
+        # Left Column: Manuscript Image & Controls
+        with gr.Column(scale=5, elem_classes=["manuscript-card"]):
+            gr.HTML("<div class='section-label'><span class='step-badge'>1</span> የብራና ምስል (Manuscript Line Input)</div>")
             image_input = gr.Image(
-                label="Manuscript Line Image",
+                label="Upload Manuscript Image",
                 show_label=False,
                 type="numpy",
-                height=260
+                height=290
             )
 
-            with gr.Accordion("⚙️ የምስል ማስተካከያ (Preprocessing Options)", open=False):
-                invert_chk = gr.Checkbox(
-                    label="Invert Colors (ለጥቁር ዳራ / White text on dark background)",
-                    value=False
-                )
+            extract_btn = gr.Button(
+                "ጽሑፉን አንብብ • Extract Ge'ez Text",
+                variant="primary",
+                elem_classes=["rubric-btn"]
+            )
+
+            with gr.Accordion("⚙️ Preprocessing & Model View (64×512)", open=False):
+                with gr.Row():
+                    invert_chk = gr.Checkbox(label="Invert Dark Background", value=False)
+                    auto_append_chk = gr.Checkbox(label="Auto-add to Page", value=True)
                 cutoff_slider = gr.Slider(
                     minimum=0, maximum=10, value=1, step=1,
-                    label="Contrast Normalization Cutoff (የቀለም ንፅፅር)"
+                    label="Auto-Contrast Cutoff"
+                )
+                model_view = gr.Image(
+                    label="Normalized CRNN Input (64×512)",
+                    interactive=False,
+                    height=80
                 )
 
-            extract_btn = gr.Button("🔍 ጽሑፉን አውጣ (Extract Ge'ez Text)", variant="primary", elem_classes=["primary-btn"])
-
-            gr.Markdown("#### 👁️ Model's Eye View (64×512 Normalized Strip)")
-            model_view = gr.Image(
-                label="What the CRNN sees",
-                show_label=False,
-                interactive=False,
-                height=90
-            )
-
-        # Right Column: Recognized Text, Confidence & Full Page Builder
-        with gr.Column(scale=6):
-            gr.Markdown("### 2. የተነበበው የግእዝ ጽሑፍ (Recognized Ge'ez Text)")
-            metrics_box = gr.Textbox(
-                label="Recognition Metrics",
-                value="Ready — upload and crop a single horizontal line",
-                interactive=False
+        # Right Column: Extracted Text & Page Compilation
+        with gr.Column(scale=6, elem_classes=["manuscript-card"]):
+            gr.HTML("<div class='section-label'><span class='step-badge'>2</span> የተነበበው መስመር (Recognized Line)</div>")
+            status_display = gr.HTML(
+                "<div class='status-pill'>ዝግጁ • Upload an image and crop a single horizontal line</div>"
             )
             text_output = gr.Textbox(
-                label="Current Line Output (የአንድ መስመር ውጤት)",
-                lines=3,
-                placeholder="ውጤቱ እዚህ ይታያል... (Prediction will appear here)",
-                elem_classes=["geez-textbox"],
+                show_label=False,
+                lines=2,
+                placeholder="ውጤቱ እዚህ ይታያል... (Extracted Ge'ez text appears here)",
+                elem_classes=["ethiopic-output"],
                 buttons=["copy"]
             )
 
             with gr.Row():
-                append_btn = gr.Button("➕ ወደ ገጽ ጨምር (Append Line to Page)")
-                line_download = gr.File(label="Download Line (.txt)")
+                append_btn = gr.Button("➕ ወደ ገጽ ጨምር (Add to Page)")
+                line_download = gr.File(label="Line (.txt)", height=46)
 
-            gr.Markdown("### 3. ሙሉ ገጽ ማጠራቀሚያ (Manuscript Page Builder)")
+            gr.HTML("<div class='section-label' style='margin-top:12px;'><span class='step-badge'>3</span> ሙሉ ገጽ (Compiled Manuscript Page)</div>")
             page_output = gr.Textbox(
-                label="Accumulated Lines (የተጠራቀሙ መስመሮች)",
+                show_label=False,
                 lines=5,
-                placeholder="ብዙ መስመሮችን በተከታታይ እያነበቡ እዚህ መሰብሰብ ይችላሉ...",
-                elem_classes=["geez-textbox"],
+                placeholder="በተከታታይ የተነበቡ መስመሮች እዚህ ይሰበሰባሉ... (Multi-line transcription)",
+                elem_classes=["ethiopic-output"],
                 buttons=["copy"]
             )
+
             with gr.Row():
-                clear_btn = gr.Button("🗑️ ገጹን አጽዳ (Clear Page)")
-                page_download = gr.File(label="Download Full Page (.txt)")
+                clear_btn = gr.Button("🗑️ አጽዳ (Clear)")
+                page_download = gr.File(label="Full Page (.txt)", height=46)
 
     gr.HTML("""
-        <div class="hareg-divider">❖ ═══ ✥ ═══ ❖ ═══ ✥ ═══ ❖</div>
+        <div class="footer-note">
+            <b>ጠቃሚ ምክር (Tip):</b> ለተሻለ ትክክለኛነት በምስሉ ላይ ያለውን የመቁረጫ መሳሪያ (<b>Crop tool</b>) በመጠቀም <b>አንድ መስመር ብቻ</b> ይምረጡ።
+        </div>
     """)
-    gr.Markdown(
-        "**💡 ጠቃሚ ምክር (Tip):** ለተሻለ ውጤት በምስሉ ላይ ያለውን የመቁረጫ መሳሪያ (**Crop tool**) በመጠቀም **አንድ መስመር ብቻ** ለይተው ይምረጡ። "
-        "(Isolate a single horizontal line of Ge'ez text before clicking Extract.)"
-    )
 
     # Event Wiring
     extract_btn.click(
         fn=extract_geez,
-        inputs=[image_input, invert_chk, cutoff_slider],
-        outputs=[text_output, model_view, metrics_box, line_download]
+        inputs=[image_input, invert_chk, cutoff_slider, auto_append_chk, page_output],
+        outputs=[text_output, model_view, status_display, line_download, page_output, page_download]
     )
     append_btn.click(
-        fn=append_to_page,
+        fn=append_manual,
         inputs=[text_output, page_output],
         outputs=[page_output, page_download]
     )
@@ -281,7 +383,7 @@ with gr.Blocks() as demo:
         outputs=[page_output, page_download]
     )
 
-# Launch compatible with both Render (PORT env) and Kaggle (share=True)
+# Launch compatible with both Render and Kaggle
 is_render = "PORT" in os.environ
 demo.launch(
     server_name="0.0.0.0" if is_render else None,
