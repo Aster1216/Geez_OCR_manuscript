@@ -9,8 +9,8 @@ device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 # 1. Model Architecture
 class ResidualBlock(nn.Module):
-    def init(self, in_channels, out_channels, stride=1):
-        super().init()
+    def __init__(self, in_channels, out_channels, stride=1):
+        super().__init__()
         self.conv1 = nn.Conv2d(in_channels, out_channels, kernel_size=3, stride=stride, padding=1)
         self.bn1 = nn.BatchNorm2d(out_channels)
         self.conv2 = nn.Conv2d(out_channels, out_channels, kernel_size=3, stride=1, padding=1)
@@ -29,8 +29,8 @@ class ResidualBlock(nn.Module):
         return torch.relu(out)
 
 class CRNN(nn.Module):
-    def init(self, vocab_size, hidden_size=512):
-        super().init()
+    def __init__(self, vocab_size, hidden_size=512):
+        super().__init__()
         self.cnn = nn.Sequential(
             nn.Conv2d(1, 64, 3, 1, 1), nn.BatchNorm2d(64), nn.ReLU(),
             nn.MaxPool2d(2, 2),
@@ -109,7 +109,8 @@ def extract_geez(input_img, invert_colors, contrast_cutoff, auto_append, current
     line_file = "geez_line.txt"
     with open(line_file, "w", encoding="utf-8") as f:
         f.write(prediction)
-# Update accumulated manuscript page if auto-append is enabled
+
+    # Update accumulated manuscript page if auto-append is enabled
     updated_page = current_page
     page_file = None
     if auto_append and prediction.strip():
@@ -241,6 +242,7 @@ custom_css = """
     border: 1px solid var(--gold-border) !important;
     border-radius: 10px !important;
 }
+
 /* Status Pill */
 .status-pill {
     display: flex;
@@ -353,8 +355,9 @@ with gr.Blocks() as demo:
                 elem_classes=["ethiopic-output"],
                 buttons=["copy"]
             )
-: with gr.Row():
-                clear_btn = gr.Button("🗑 አጽዳ (Clear)")
+
+            with gr.Row():
+                clear_btn = gr.Button("🗑️ አጽዳ (Clear)")
                 page_download = gr.File(label="Full Page (.txt)", height=46)
 
     gr.HTML("""
