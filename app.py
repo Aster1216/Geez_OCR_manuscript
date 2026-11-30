@@ -1,4 +1,4 @@
-[12/1/2026 1:00 AM] Amenta🤪: import os
+import os
 import gradio as gr
 from PIL import Image, ImageOps
 from torchvision import transforms
@@ -109,7 +109,7 @@ def extract_geez(input_img, invert_colors, contrast_cutoff, auto_append, current
     line_file = "geez_line.txt"
     with open(line_file, "w", encoding="utf-8") as f:
         f.write(prediction)
-[12/1/2026 1:00 AM] Amenta🤪: # Update accumulated manuscript page if auto-append is enabled
+# Update accumulated manuscript page if auto-append is enabled
     updated_page = current_page
     page_file = None
     if auto_append and prediction.strip():
@@ -241,7 +241,7 @@ custom_css = """
     border: 1px solid var(--gold-border) !important;
     border-radius: 10px !important;
 }
-[12/1/2026 1:00 AM] Amenta🤪: /* Status Pill */
+/* Status Pill */
 .status-pill {
     display: flex;
     justify-content: center;
@@ -353,7 +353,7 @@ with gr.Blocks() as demo:
                 elem_classes=["ethiopic-output"],
                 buttons=["copy"]
             )
-[12/1/2026 1:00 AM] Amenta🤪: with gr.Row():
+: with gr.Row():
                 clear_btn = gr.Button("🗑 አጽዳ (Clear)")
                 page_download = gr.File(label="Full Page (.txt)", height=46)
 
